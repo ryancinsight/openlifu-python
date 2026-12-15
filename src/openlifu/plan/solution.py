@@ -192,6 +192,26 @@ class Solution:
             dim='focal_point_index',
         )
 
+    def _require_finite_results(self, dataset):
+        for name in ("voltage", "delays", "apodizations"):
+            value = getattr(self, name)
+            if value is not None and not np.isfinite(value).all():
+                raise ValueError(f"Invalid solution: {name} contains NaN or infinity.")
+        if dataset is not None:
+            for key in ("p_min", "p_max", "intensity"):
+                if key in dataset and not np.isfinite(dataset[key].values).all():
+                    raise ValueError(f"Invalid simulation: {key} contains NaN or infinity.")
+
+    @staticmethod
+    def _checked_mainlobe_peak(mask, pressure, index):
+        if not bool(mask.any()):
+            raise ValueError(f"Focus {index + 1}: no simulation grid samples in the mainlobe. "
+                             "Analysis stopped. The solution is invalid.")
+        peak = float(pressure.max())
+        if not np.isfinite(peak) or peak <= 0:
+            raise ValueError(f"Focus {index + 1}: invalid mainlobe pressure. Analysis stopped.")
+        return peak
+
     def analyze(self,
                 simulation_result: xa.Dataset | None = None,
                 options: SolutionAnalysisOptions = SolutionAnalysisOptions(),
@@ -219,6 +239,7 @@ class Solution:
                 raise ValueError("No simulation result provided for analysis, and no simulation result found in the Solution.")
             simulation_result = self.simulation_result
 
+        self._require_finite_results(simulation_result)
         pnp_MPa_all = rescale_data_arr(rescale_coords(simulation_result['p_min'], options.distance_units),"MPa")
         ipa_Wcm2_all = rescale_data_arr(rescale_coords(simulation_result['intensity'], options.distance_units), "W/cm^2")
 
@@ -287,7 +308,7 @@ class Solution:
             sidelobe_mask = sidelobe_mask.where(z_mask, False)
 
             pnp_mainlobe = pnp_MPa.where(mainlobe_mask)
-            pk = float(pnp_mainlobe.max())
+            pk = self._checked_mainlobe_peak(mainlobe_mask, pnp_mainlobe, focus_index)
             mainlobe_focus = find_centroid(pnp_mainlobe, pk*10**(-3/20), "mm")
             solution_analysis.focal_centroid_lat_mm += [mainlobe_focus[0]]
             solution_analysis.focal_centroid_ele_mm += [mainlobe_focus[1]]
@@ -412,6 +433,8 @@ class Solution:
         for i in range(self.num_foci()):
             focal_pattern_pressure_in_MPa = focal_pattern.target_pressure * getunitconversion(focal_pattern.units, "MPa")
             scaling_factors[i] = focal_pattern_pressure_in_MPa / analysis.mainlobe_pnp_MPa[i]
+        if not np.isfinite(scaling_factors).all() or np.any(scaling_factors <= 0):
+            raise ValueError("Invalid scaling factors. Solution scaling stopped.")
         max_scaling = np.max(scaling_factors)
         v0 = self.voltage
         v1 = v0 * max_scaling
@@ -621,6 +644,7 @@ class Solution:
         """
         if nc_filepath is None:
             nc_filepath = _construct_nc_filepath_from_json_filepath(json_filepath)
+        self._require_finite_results(self.simulation_result)
         json_filepath.parent.mkdir(parents=True, exist_ok=True)
         nc_filepath.parent.mkdir(parents=True, exist_ok=True)
         with json_filepath.open("w") as json_file:

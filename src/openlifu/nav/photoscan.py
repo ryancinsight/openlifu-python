@@ -417,7 +417,14 @@ def run_reconstruction(
             )
 
         img = img.resize((resize_width, resize_height), Image.Resampling.LANCZOS)
-        img.save( images_dir / image.name, exif=img.getexif())
+        # Keep existing EXIF pixel dimensions consistent with the temporary JPEG.
+        exif = img.getexif()
+        for tags in (exif, exif.get_ifd(34665)):
+            for tag, value in ((256, img.width), (257, img.height),
+                               (40962, img.width), (40963, img.height)):
+                if tag in tags:
+                    tags[tag] = value
+        img.save(images_dir / image.name, exif=exif)
         new_paths.append(images_dir / image.name)
     durations["ImageResizing"] = time.perf_counter() - start_time
 
