@@ -257,9 +257,11 @@ class Solution:
             param_constraints = {}
         solution_analysis = SolutionAnalysis()
 
+        if not np.isfinite(self.pulse.duration) or self.pulse.duration <= 0:
+            raise ValueError("Pulse duration must be finite and positive.")
+        if not np.isfinite(self.pulse.frequency) or self.pulse.frequency <= 0:
+            raise ValueError("Pulse frequency must be finite and positive.")
         dt = 1 / (self.pulse.frequency * 20)
-        t = self.pulse.calc_time(dt)
-        input_signal_V = self.pulse.calc_pulse(t) * self.voltage
 
         if simulation_result is None:
             if self.simulation_result is None or len(self.simulation_result)==0:

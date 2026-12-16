@@ -225,6 +225,22 @@ def test_solution_analyze_data_types(example_solution:Solution):
                     assert isinstance(value[0], float)
 
 
+def test_analysis_does_not_materialize_full_pulse(example_solution: Solution, mocker: MockerFixture):
+    calc_time = mocker.spy(example_solution.pulse, "calc_time")
+    calc_pulse = mocker.spy(example_solution.pulse, "calc_pulse")
+    example_solution.analyze()
+    calc_time.assert_not_called()
+    calc_pulse.assert_not_called()
+
+
+@pytest.mark.parametrize("attribute", ["duration", "frequency"])
+@pytest.mark.parametrize("invalid", [float("nan"), float("inf"), 0., -1.])
+def test_analysis_rejects_invalid_pulse_timing(example_solution: Solution, attribute: str, invalid: float):
+    setattr(example_solution.pulse, attribute, invalid)
+    with pytest.raises(ValueError, match=attribute):
+        example_solution.analyze()
+
+
 def test_solution_created_date():
     """Test that created date is recent when a solution is created."""
     tolerance = timedelta(seconds=2)
