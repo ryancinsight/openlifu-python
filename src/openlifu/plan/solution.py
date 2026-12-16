@@ -40,6 +40,19 @@ def _construct_nc_filepath_from_json_filepath(json_filepath:Path) -> Path:
     return nc_filepath
 
 
+def has_multiple_foci(solution: Solution | dict) -> bool:
+    """Check both the focus list and the independent per-focus arrays, including legacy dictionaries."""
+    fields = solution if isinstance(solution, dict) else vars(solution)
+    foci = fields.get("foci")
+    if foci is not None and len(foci) > 1:
+        return True
+    for name in ("delays", "apodizations"):
+        shape = np.shape(fields.get(name))
+        if len(shape) >= 2 and shape[0] > 1:
+            return True
+    return False
+
+
 @dataclass
 class Solution:
     """
