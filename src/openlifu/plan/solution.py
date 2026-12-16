@@ -363,7 +363,7 @@ class Solution:
             solution_analysis.global_isppa_Wcm2 += [float(ipa_Wcm2.where(z_mask).max())]
             i0_Wcm2 = (p0_Pa**2 / (2*standoff_Z)) * 1e-4
             i0ta_Wcm2 = i0_Wcm2 * solution_analysis.duty_cycle_sequence_pct/100
-            power_W[focus_index] = np.mean(np.sum(i0ta_Wcm2 * ele_sizes_cm2 * self.apodizations[focus_index, :]))
+            power_W[focus_index] = np.sum(i0ta_Wcm2 * ele_sizes_cm2)  # calc_output already applied apodization
             TIC[focus_index] = power_W[focus_index] / (d_eq_cm * c_tic)
             solution_analysis.p0_MPa += [1e-6*np.max(p0_Pa)]
         solution_analysis.global_ispta_mWcm2 = float((ita_mWcm2*z_mask).max())
@@ -494,34 +494,31 @@ class Solution:
         sequence_duty_cycle = self.get_pulsetrain_dutycycle() * between_pulsetrain_duty_cycle
         return sequence_duty_cycle
 
+    def mean_intensity(self, intensity: xa.DataArray) -> xa.DataArray:
+        """Average pulse intensity at each voxel in round-robin focus order."""
+        n = self.num_foci()
+        dim = "focal_point_index"
+        if n == 1 and dim not in intensity.dims:
+            return intensity.copy(deep=True)
+        if not n or intensity.sizes.get(dim) != n:
+            raise ValueError("Expected one intensity field per focus.")
+        cycles, extra = divmod(self.sequence.pulse_count, n)
+        counts = cycles + (np.arange(n) < extra)
+        if dim in intensity.coords:
+            labels = intensity.coords[dim].values
+            if not np.array_equal(np.sort(labels), np.arange(n)):
+                raise ValueError("Expected unique zero-based focus indices.")
+            counts = counts[labels.astype(int)]
+        weights = xa.DataArray(counts, dims=[dim])
+        return intensity.weighted(weights).mean(dim, skipna=False, keep_attrs=True)
+
     def get_ita(self, intensity: xa.DataArray | None = None, units: str = "mW/cm^2") -> xa.DataArray:
-        """
-        Calculate the intensity-time-area product for a treatment solution.
-
-        Args:
-            intensity: xa.DataArray | None
-                If provided, use this intensity data array instead of the one from the simulation result.
-            units: str
-                Target units. Default "mW/cm^2".
-
-        Returns:
-            xa.DataArray
-                The intensity-time-area product as an xarray DataArray.
-        """
-        if intensity is not None:
-            intensity_scaled = rescale_data_arr(intensity, units)
-        else:
-            intensity_scaled = rescale_data_arr(self.simulation_result['intensity'], units)
-        sequence_dutycycle = self.get_sequence_dutycycle()
-        pulse_seq = (np.arange(self.sequence.pulse_count) - 1) % self.num_foci() + 1
-        counts = np.zeros((1, 1, 1, self.num_foci()))
-        for i in range(self.num_foci()):
-            counts[0, 0, 0, i] = np.sum(pulse_seq == (i+1))
-        intensity = intensity_scaled.copy(deep=True)
-        isppa_avg = np.sum(np.expand_dims(intensity.data, axis=-1) * counts, axis=-1) / np.sum(counts)
-        intensity.data = isppa_avg * sequence_dutycycle
-
-        return intensity
+        """Return the spatial map of sequence time-averaged intensity."""
+        if intensity is None:
+            intensity = self.simulation_result["intensity"]
+        result = self.mean_intensity(rescale_data_arr(intensity, units))
+        result.data = result.data * self.get_sequence_dutycycle()
+        return result
 
     def to_dict(self, include_simulation_data: bool = False) -> dict:
         """Serialize a Solution to a dictionary

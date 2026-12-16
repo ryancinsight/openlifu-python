@@ -480,13 +480,23 @@ def interp_transformed_axis(
     Returns: a 1D DataArray of interpolated values from `da`.
     """
     matrix = get_focus_matrix(focus, origin=origin)
-    coords = get_gridded_transformed_coords(da, matrix, as_dataset=True)
-    if min_offset is None:
-        min_offset = float(coords[f'd_{dim}'].min())
-    if max_offset is None:
-        max_offset = float(coords[f'd_{dim}'].max())
-    n = da.sizes[dim]*2
+    if min_offset is None or max_offset is None:
+        coords = get_gridded_transformed_coords(da, matrix, as_dataset=True)
+        if min_offset is None:
+            min_offset = float(coords[f'd_{dim}'].min())
+        if max_offset is None:
+            max_offset = float(coords[f'd_{dim}'].max())
+    # Keep resolution tied to the grid even if the analysis window changes.
+    steps = [abs(float(da.coords[d][1] - da.coords[d][0])) for d in da.dims if da.sizes[d] > 1]
+    step = min(steps, default=1.)
+    if not np.isfinite(step) or step <= 0:
+        raise ValueError("Expected a finite, nonzero sampling interval.")
+    extent = max(abs(min_offset), abs(max_offset))
+    n = min(100001, max(3, 2 * int(np.ceil(8 * extent / step)) + 1))
     interp_dim = np.linspace(min_offset, max_offset, n)
+    if min_offset < 0 < max_offset:
+        interp_dim = np.unique(np.append(interp_dim, 0.0))
+        n = len(interp_dim)
     interp_xyz = np.zeros((n,3))
     interp_xyz[:,da.dims.index(dim)] = interp_dim
     interp_xyz = np.dot(matrix, np.concatenate([interp_xyz.T, np.ones((1,n))], axis=0)).T[:,0:3]
@@ -529,19 +539,25 @@ def get_beam_bounds(
         posoff: Distance from the `focus` along the positive focal `dim` direction until `da` first goes below `cutoff`.
     """
     interp_da = interp_transformed_axis(da, focus=focus, dim=dim, origin=origin, min_offset=min_offset, max_offset=max_offset)
-    offset = interp_da.coords[f'offset_d{dim}']
-    da_negoff = interp_da.where(offset <= 0, drop=True)
-    da_posoff = interp_da.where(offset >= 0, drop=True)
-    da_negoff = da_negoff.where(da_negoff < float(cutoff), drop=True)
-    if da_negoff.size > 0:
-        negoff = float(da_negoff.coords[f'offset_d{dim}'][-1])
-    else:
-        negoff = np.nan
-    da_posoff = da_posoff.where(da_posoff < float(cutoff), drop=True)
-    if da_posoff.size > 0:
-        posoff = float(da_posoff.coords[f'offset_d{dim}'][0])
-    else:
-        posoff = np.nan
+    offset = interp_da.coords[f'offset_d{dim}'].values
+    values = interp_da.values
+
+    def crossing(x, y):
+        if not len(x) or x[0] != 0 or not np.isfinite(y[0]) or y[0] < cutoff:
+            return np.nan
+        # Never bridge missing samples or jump to a disconnected side lobe.
+        stops = np.flatnonzero((y < cutoff) | ~np.isfinite(y))
+        if not stops.size or not np.isfinite(y[stops[0]]):
+            return np.nan
+        i = stops[0]
+        if i == 0:
+            return 0.0
+        fraction = (cutoff - y[i - 1]) / (y[i] - y[i - 1])
+        return float(x[i - 1] + fraction * (x[i] - x[i - 1]))
+
+    neg, pos = offset <= 0, offset >= 0
+    negoff = crossing(offset[neg][::-1], values[neg][::-1])
+    posoff = crossing(offset[pos], values[pos])
     return negoff, posoff
 
 def get_beamwidth(
