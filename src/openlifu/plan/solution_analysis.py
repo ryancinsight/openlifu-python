@@ -319,18 +319,25 @@ class SolutionAnalysisOptions(DictMixin):
 
         return cls(**parameter_dict)
 
-def find_centroid(da: xa.DataArray, cutoff:float, units:None) -> np.ndarray:
+def find_centroid(da: xa.DataArray, cutoff: float, units: str | None) -> np.ndarray:
     """Find the centroid of a thresholded region of a DataArray"""
     if units is not None and getunittype(units) != 'distance':
         raise ValueError(f"Units must be a length unit, got {units}")
-    da = da.where(da > cutoff, 0)
-    dims = list(da.dims)
-    coords = np.meshgrid(*[da.coords[coord] for coord in dims], indexing='ij')
-    centroid = np.array([np.sum(da*coords[dims.index(dim)])/da.sum() for dim in da.dims])
-    if units is not None:
-        da_units = [da.coords[dim].attrs.get('units', None) for dim in dims]
-        centroid = np.array([getunitconversion(coord_units, units) * c for coord_units, c in zip(da_units, centroid)])
-    return centroid
+    weights = da.where(da > cutoff, 0)
+    dtype = np.result_type(weights.dtype, np.float64)
+    total = weights.sum(skipna=False, dtype=dtype)
+    centroid = []
+    for dim in da.dims:
+        # Each coordinate is constant along all other axes. Reduce those
+        # axes before multiplying, so only a vector of coordinates is needed.
+        other_dims = [d for d in da.dims if d != dim]
+        marginal = weights.sum(dim=other_dims, skipna=False, dtype=dtype)
+        coord = da.coords[dim]
+        center = (marginal * coord).sum() / total
+        if units is not None:
+            center = center * getunitconversion(coord.attrs.get("units"), units)
+        centroid.append(center)
+    return np.array(centroid)
 
 def get_focus_matrix(focus, origin=[0,0,0]) -> np.ndarray:
     """Get the coordinate transform from the focus to the transducer

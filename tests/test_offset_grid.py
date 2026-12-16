@@ -6,6 +6,7 @@ from xarray import DataArray, Dataset
 
 from openlifu.plan.solution_analysis import (
     calc_dist_from_focus,
+    find_centroid,
     get_focus_matrix,
     get_gridded_transformed_coords,
     get_mask,
@@ -97,3 +98,27 @@ def test_mask_boundary_on_singleton_axes(operator, expected):
     field = DataArray(np.zeros((3, 1, 1)), coords={"x": [-2., 0., 2.], "y": [0.], "z": [1.]})
     mask = get_mask(field, [0., 0., 1.], 1., aspect_ratio=(2., 1., 1.), operator=operator)
     np.testing.assert_array_equal(mask.values[:, 0, 0], expected)
+
+
+@pytest.mark.parametrize("units", [None, "mm"])
+def test_weighted_centroid_on_nonuniform_grid(units):
+    field = DataArray(
+        np.array([[[np.nan, 2.], [1., 3.], [4., 0.]], [[1., 8.], [0., 2.], [1., 5.]]], dtype=np.float32),
+        coords={
+            "x": ("x", [0.01, 0.02], {"units": "m"}),
+            "y": ("y", [7., 2., -8.], {"units": "mm"}),
+            "z": ("z", [-1., 4.], {"units": "cm"}),
+        },
+    )
+    axes = np.meshgrid(*(field.coords[d] for d in field.dims), indexing="ij")
+    weights = np.where(field > 2., field, 0.)
+    expected = np.array([np.average(axis, weights=weights) for axis in axes])
+    if units == "mm":
+        expected *= [1000, 1, 10]
+    np.testing.assert_allclose(find_centroid(field, 2., units), expected)
+
+
+def test_centroid_of_line_and_empty_region():
+    line = DataArray([1., 2., 3.], coords={"x": [5., 6., 10.]})
+    np.testing.assert_allclose(find_centroid(line, 1., None), [8.4])
+    assert np.isnan(find_centroid(line, 3., None)).all()
