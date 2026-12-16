@@ -249,14 +249,17 @@ def test_unavailable_temperature_flagged_without_phantom_ui(example_solution_ana
         voltage=_BASE_VOLTAGE, t_sec=60, frequency_kHz=155)
     row = example_solution_analysis.to_table().set_index("id").loc["estimated_tx_temperature_rise_C"]
     assert row["Value"] == "N/A"
-    assert row["_warning"] and row["Status"] == PARAM_STATUS_SYMBOLS["warning"]
+    assert row["_warning"]
+    assert row["Status"] == PARAM_STATUS_SYMBOLS["warning"]
 
     key = "estimated_tx_temperature_rise_C"
     example_solution_analysis.estimated_tx_temperature_rise_C = math.inf
     constraints = {key: ParameterConstraint(operator="<=", warning_value=1., error_value=2.)}
     row = example_solution_analysis.to_table(constraints=constraints).set_index("id").loc[key]
-    assert row["Value"] == "N/A" and not row["_warning"]
-    assert row["_error"] and row["Status"] == PARAM_STATUS_SYMBOLS["error"]
+    assert row["Value"] == "N/A"
+    assert not row["_warning"]
+    assert row["_error"]
+    assert row["Status"] == PARAM_STATUS_SYMBOLS["error"]
 
 
 def test_no_warnings_for_valid_inputs(caplog):

@@ -38,7 +38,8 @@ def _pulse_window(grid, freq, cycles, delays, t_end, transit, complete_pulse, pr
         raise ValueError("Invalid element delays")
     used = cycles
     if preview_cycles is not None:
-        if type(preview_cycles) is not int or not 1 <= preview_cycles <= cycles:
+        # Preserve the exact built-in int requirement. bool is an int subclass.
+        if type(preview_cycles) is not int or not 1 <= preview_cycles <= cycles:  # noqa: E721
             raise ValueError("preview_cycles must be a positive integer up to the requested cycle count")
         used = preview_cycles
     dt = float(grid.dt)

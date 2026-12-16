@@ -97,7 +97,7 @@ def test_oblique_grid_and_distances_match_homogeneous_transform():
 def test_mask_boundary_on_singleton_axes(operator, expected):
     field = DataArray(np.zeros((3, 1, 1)), coords={"x": [-2., 0., 2.], "y": [0.], "z": [1.]})
     mask = get_mask(field, [0., 0., 1.], 1., aspect_ratio=(2., 1., 1.), operator=operator)
-    np.testing.assert_array_equal(mask.values[:, 0, 0], expected)
+    np.testing.assert_array_equal(mask.to_numpy()[:, 0, 0], expected)
 
 
 @pytest.mark.parametrize("units", [None, "mm"])

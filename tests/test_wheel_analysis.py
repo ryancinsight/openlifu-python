@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import numpy as np
 import pytest
 import xarray as xr
@@ -19,7 +21,7 @@ def test_disjoint_fields_are_averaged_before_spatial_max():
     assert averaged.attrs["units"] == "mW/cm^2"
     np.testing.assert_allclose(averaged, 80)
     np.testing.assert_array_equal(data, np.eye(5))
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="one field per focus"):
         sol.get_ita(data.isel(focal_point_index=0))
 
 

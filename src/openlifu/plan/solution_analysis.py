@@ -586,8 +586,8 @@ def get_beam_bounds(
         posoff: Distance from the `focus` along the positive focal `dim` direction until `da` first goes below `cutoff`.
     """
     interp_da = interp_transformed_axis(da, focus=focus, dim=dim, origin=origin, min_offset=min_offset, max_offset=max_offset)
-    offset = interp_da.coords[f'offset_d{dim}'].values
-    values = interp_da.values
+    offset = interp_da.coords[f'offset_d{dim}'].to_numpy()
+    values = interp_da.to_numpy()
 
     def crossing(x, y):
         if not len(x) or x[0] != 0 or not np.isfinite(y[0]) or y[0] < cutoff:

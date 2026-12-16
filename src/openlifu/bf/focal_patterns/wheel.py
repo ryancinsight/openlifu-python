@@ -44,7 +44,7 @@ class Wheel(FocalPattern):
         if not isinstance(self.distance_units, str) or getunittype(self.distance_units) != "distance":
             raise ValueError("Spoke radius requires distance units.")
         for name, value in (("Spoke radius", self.spoke_radius), ("Target pressure", self.target_pressure)):
-            if isinstance(value, bool) or not isinstance(value, (float, int)) or not np.isfinite(value) or value <= 0:
+            if isinstance(value, bool) or not isinstance(value, float | int) or not np.isfinite(value) or value <= 0:
                 raise ValueError(f"{name} must be a finite positive number, got {value}.")
 
     def get_targets(self, target: Point):

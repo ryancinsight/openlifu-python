@@ -260,7 +260,7 @@ def test_output_power_uses_amplitude_weights_only_once(example_solution: Solutio
     assert sol.analyze().power_W == pytest.approx(full / 4)
 
 
-@pytest.fixture
+@pytest.fixture()
 def two_focus_solution(example_solution: Solution) -> Solution:
     solution = example_solution
     solution.foci = [Point(position=[x, 0., 0.5], units="m") for x in (0., 0.5)]

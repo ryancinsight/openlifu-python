@@ -14,21 +14,29 @@ from openlifu.plan.target_constraints import TargetConstraints
 def test_wheel_frame(units, scale, wheel_units, radius):
     point = Point(id="p", name="Aim", position=np.array([3., 4., 40.])*scale, units=units, dims=("L", "P", "S"))
     center, *spokes = Wheel(distance_units=wheel_units, spoke_radius=radius).get_targets(point)
-    assert center.id == "p_center" and center.name == "Aim (Center)"
-    assert point.id == "p" and point.name == "Aim"
+    assert center.id == "p_center"
+    assert center.name == "Aim (Center)"
+    assert point.id == "p"
+    assert point.name == "Aim"
     for spoke in spokes:
         offset = spoke.get_position(units="mm") - point.get_position(units="mm")
-        assert spoke.units == units and spoke.dims == point.dims
+        assert spoke.units == units
+        assert spoke.dims == point.dims
         assert np.linalg.norm(offset) == pytest.approx(1)
         assert offset @ point.position == pytest.approx(0)
 
 
-@pytest.mark.parametrize("kwargs", [
-    {"num_spokes": True}, {"num_spokes": 16}, {"spoke_radius": np.nan}, {"spoke_radius": True},
-    {"spoke_radius": np.inf}, {"target_pressure": np.inf}, {"distance_units": "s"},
+@pytest.mark.parametrize(("kwargs", "message"), [
+    ({"num_spokes": True}, "Number of spokes"),
+    ({"num_spokes": 16}, "at most 16"),
+    ({"spoke_radius": np.nan}, "Spoke radius must be"),
+    ({"spoke_radius": True}, "Spoke radius must be"),
+    ({"spoke_radius": np.inf}, "Spoke radius must be"),
+    ({"target_pressure": np.inf}, "Target pressure must be"),
+    ({"distance_units": "s"}, "requires distance units"),
 ])
-def test_invalid_wheel(kwargs):
-    with pytest.raises(ValueError):
+def test_invalid_wheel(kwargs, message):
+    with pytest.raises(ValueError, match=message):
         Wheel(**kwargs)
 
 
@@ -56,7 +64,7 @@ def test_incompatible_constraint_axes(dims):
 def test_sequence_rounding_is_private_and_atomic():
     protocol = Protocol(focal_pattern=Wheel())
     foci = protocol.focal_pattern.get_targets(Point())
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Pulse count must be positive"):
         protocol.fix_pulse_mismatch(OnPulseMismatchAction.ROUNDDOWN, foci)
     assert protocol.sequence.pulse_count == 1
     with pytest.raises(ValueError, match="train interval"):
@@ -64,6 +72,7 @@ def test_sequence_rounding_is_private_and_atomic():
     assert protocol.sequence.pulse_count == 1
     protocol.sequence.pulse_train_interval = 5
     seq = protocol._sequence_for_foci(OnPulseMismatchAction.ROUNDUP, foci)
-    assert seq.pulse_count == 5 and protocol.sequence.pulse_count == 1
+    assert seq.pulse_count == 5
+    assert protocol.sequence.pulse_count == 1
     with pytest.raises(ValueError, match="no foci"):
         protocol._sequence_for_foci(OnPulseMismatchAction.ROUNDUP, [])

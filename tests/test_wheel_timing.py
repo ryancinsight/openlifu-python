@@ -65,7 +65,7 @@ def test_independent_time_controls():
     assert grid(dt=1e-7).dt == pytest.approx(1e-7)
     fixed = grid(t_end=5e-4)
     assert fixed.Nt * fixed.dt == pytest.approx(5e-4, abs=fixed.dt)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Invalid simulation timing"):
         grid(dt=np.nan)
 
 
@@ -82,5 +82,6 @@ def test_window_includes_delay_and_propagation(preview):
 
 @pytest.mark.parametrize("preview", [None, 0, True, 373, 2.5])
 def test_no_silent_truncation(preview):
-    with pytest.raises(ValueError):
+    message = "Simulation window is too short" if preview is None else "preview_cycles must be"
+    with pytest.raises(ValueError, match=message):
         _pulse_window(grid(t_end=1e-5), 155000, 372, [0], 1e-5, 1e-4, True, preview)
