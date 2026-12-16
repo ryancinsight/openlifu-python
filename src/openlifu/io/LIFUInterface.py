@@ -13,7 +13,7 @@ from openlifu.io.LIFUHVController import HVController
 from openlifu.io.LIFUSignal import LIFUSignal
 from openlifu.io.LIFUTXDevice import TriggerModeOpts, TxDevice
 from openlifu.io.LIFUUart import LIFUUart
-from openlifu.plan.solution import Solution
+from openlifu.plan.solution import Solution, has_multiple_foci
 
 REF_MAX_SEQUENCE_TIMES = {
     "default": [2*60, 5*60, 10*60],    # users to use default values
@@ -247,6 +247,8 @@ class LIFUInterface:
         Raises:
             ValueError: If the solution is invalid.
         """
+        if has_multiple_foci(solution):
+            raise ValueError("Multi-focus solutions are simulation only. Device loading is unsupported.")
         if isinstance(solution, Solution):
             solution = solution.to_dict()
 
