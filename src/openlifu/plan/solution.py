@@ -20,9 +20,9 @@ from openlifu.plan.param_constraint import ParameterConstraint
 from openlifu.plan.solution_analysis import (
     SolutionAnalysis,
     SolutionAnalysisOptions,
+    calc_dist_from_focus,
     find_centroid,
     get_beamwidth,
-    get_mask,
     model_tx_temperature_rise,
 )
 from openlifu.sim import SimSetup, run_simulation
@@ -300,23 +300,12 @@ class Solution:
                 amplitude=self.pulse.amplitude * self.voltage,
             ), axis=1)
 
-            mainlobe_mask = get_mask(
-                pnp_MPa,
-                focus = focus,
-                origin = origin,
-                distance = options.mainlobe_radius,
-                operator = '<',
-                aspect_ratio = options.mainlobe_aspect_ratio
+            distance = calc_dist_from_focus(
+                pnp_MPa, focus, origin=origin, aspect_ratio=options.mainlobe_aspect_ratio
             )
-
-            sidelobe_mask = get_mask(
-                pnp_MPa,
-                focus = focus,
-                origin = origin,
-                distance = options.sidelobe_radius,
-                operator = '>',
-                aspect_ratio=options.mainlobe_aspect_ratio
-            )
+            mainlobe_mask = distance < options.mainlobe_radius
+            sidelobe_mask = distance > options.sidelobe_radius
+            del distance
             z_dim = pnp_MPa.dims[2]
             z_mask = pnp_MPa.coords[z_dim] > options.sidelobe_zmin
             sidelobe_mask = sidelobe_mask.where(z_mask, False)

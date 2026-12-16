@@ -357,6 +357,43 @@ def get_focus_matrix(focus, origin=[0,0,0]) -> np.ndarray:
     M[3,3] = 1
     return M
 
+def _transform_grid(da, matrix, *, aspect_ratio=None):
+    """Transform blocks of whole planes, optionally reducing directly to distances."""
+    inverse = np.linalg.inv(matrix)
+    x, y, z = (da.coords[dim].to_numpy() for dim in da.dims)
+    shape = (len(x), len(y), len(z))
+    dtype = np.result_type(np.float64, inverse, x, y, z)
+    if aspect_ratio is None:
+        result = np.empty((3, *shape), dtype=dtype)
+    else:
+        scales = np.broadcast_to(aspect_ratio, (*shape, 3))
+        result = np.empty(shape, dtype=np.result_type(dtype, scales))
+
+    # Keep the homogeneous matrix product, but limit temporary storage to
+    # about 16K points (or one plane when a plane is larger).
+    planes = max(1, 16384 // max(1, len(y) * len(z)))
+    block = np.empty((min(planes, len(x)), len(y), len(z), 4), dtype=dtype)
+    block[..., 1] = y[:, None]
+    block[..., 2] = z
+    block[..., 3] = 1
+    for start in range(0, len(x), planes):
+        rows = slice(start, start + planes)
+        points = block[:len(x[rows])]
+        points[..., 0] = x[rows, None, None]
+        coords = (inverse @ points.reshape(-1, 4).T)[:3].reshape(3, *points.shape[:-1])
+        if aspect_ratio is None:
+            result[:, rows] = coords
+        else:
+            coords = coords.astype(result.dtype, copy=False)
+            coords /= np.moveaxis(scales[rows], -1, 0)
+            np.square(coords, out=coords)
+            np.sum(coords, axis=0, out=result[rows])
+
+    if aspect_ratio is None:
+        return np.moveaxis(result, 0, -1)
+    return np.sqrt(result, out=result)
+
+
 def get_gridded_transformed_coords(da: xa.DataArray, matrix: np.ndarray, as_dataset=True):
     """Transform the coords of a DataArray using a transform matrix.
 
@@ -368,12 +405,7 @@ def get_gridded_transformed_coords(da: xa.DataArray, matrix: np.ndarray, as_data
 
     Returns the transformed coordinate grid as either a numpy array or an xarray Dataset.
     """
-    shape = tuple(da.sizes[d] for d in da.dims)
-    coords = np.meshgrid(*[da.coords[coord] for coord in da.dims], indexing='ij')
-    coords = np.concatenate([coord.reshape(-1,1) for coord in coords], axis=1)
-    coords = np.concatenate([coords, np.ones((coords.shape[0],1))], axis=1)
-    coords = np.dot(np.linalg.inv(matrix), coords.T).T
-    coords = coords[:,0:3].reshape(*shape, 3)
+    coords = _transform_grid(da, matrix)
     if as_dataset:
         coords = xa.Dataset({f'd_{dim}': (da.dims, coords[...,i]) for i, dim in enumerate(da.dims)}, coords=da.coords)
     return coords
@@ -412,8 +444,8 @@ def calc_dist_from_focus(da: xa.DataArray, focus, origin=DEFAULT_ORIGIN, aspect_
 
     Returns the distance map as either a numpy array or an xarray DataArray.
     """
-    coords = get_offset_grid(da, focus, origin=origin, as_dataset=False)
-    dist = np.sqrt(np.sum((coords/aspect_ratio)**2, axis=-1))
+    matrix = get_focus_matrix(focus, origin=origin)
+    dist = _transform_grid(da, matrix, aspect_ratio=np.asarray(aspect_ratio))
     if as_dataarray:
         dist = xa.DataArray(dist, coords=da.coords, dims=da.dims)
     return dist
