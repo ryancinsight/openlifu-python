@@ -4,7 +4,7 @@ import json
 import logging
 import math
 from copy import deepcopy
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
@@ -214,28 +214,35 @@ class Protocol:
 
         # check if target position is within target_constraints defined bounds.
         for target_constraint in self.target_constraints:
-            if target_constraint.dim in target.dims:
-                pos = target.get_position(
-                    dim=target_constraint.dim,
-                    units=target_constraint.units
-                )
-                target_constraint.check_bounds(pos)
+            if target.dims.count(target_constraint.dim) != 1:
+                raise ValueError(f"Cannot apply constraint {target_constraint.dim!r} to target axes {target.dims}")
+            pos = target.get_position(dim=target_constraint.dim, units=target_constraint.units)
+            if not np.isfinite(pos):
+                raise ValueError(f"Nonfinite coordinate on axis {target_constraint.dim}")
+            target_constraint.check_bounds(pos)
 
     def fix_pulse_mismatch(self, on_pulse_mismatch: OnPulseMismatchAction, foci: List[Point]):
         """Fix the protocol sequence pulse count in-place given a pulse_mismatch action."""
-        if on_pulse_mismatch is OnPulseMismatchAction.ERROR:
-            raise ValueError(f"Pulse Count {self.sequence.pulse_count} is not a multiple of the number of foci {len(foci)}")
-        else:
-            if on_pulse_mismatch is OnPulseMismatchAction.ROUND:
-                self.sequence.pulse_count = round(self.sequence.pulse_count / len(foci)) * len(foci)
-            elif on_pulse_mismatch is OnPulseMismatchAction.ROUNDUP:
-                self.sequence.pulse_count = math.ceil(self.sequence.pulse_count / len(foci)) * len(foci)
-            elif on_pulse_mismatch is OnPulseMismatchAction.ROUNDDOWN:
-                self.sequence.pulse_count = math.floor(self.sequence.pulse_count / len(foci)) * len(foci)
-            self.logger.warning(
-                f"Pulse Count {self.sequence.pulse_count} is not a multiple of the number of foci {len(foci)}."
-                f"Rounding to {self.sequence.pulse_count}."
-            )
+        self.sequence = self._sequence_for_foci(on_pulse_mismatch, foci)
+
+    def _sequence_for_foci(self, action: OnPulseMismatchAction, foci: List[Point]):
+        n = len(foci)
+        if not n:
+            raise ValueError("Focal pattern produced no foci")
+        count = self.sequence.pulse_count
+        if count % n == 0:
+            return replace(self.sequence)
+        rounding = {
+            OnPulseMismatchAction.ROUND: round,
+            OnPulseMismatchAction.ROUNDUP: math.ceil,
+            OnPulseMismatchAction.ROUNDDOWN: math.floor,
+        }
+        if action not in rounding:
+            raise ValueError(f"Pulse Count {count} is not a multiple of the number of foci {n}")
+        # Validate the complete sequence, including the train interval, before publishing the change.
+        sequence = replace(self.sequence, pulse_count=rounding[action](count / n) * n)
+        self.logger.warning("Rounding %s pulses to %s for %s foci.", count, sequence.pulse_count, n)
+        return sequence
 
     def calc_solution(
         self,
@@ -308,17 +315,17 @@ class Protocol:
             analysis_options = self.analysis_options
         # check before if target is within bounds
         self.check_target(target)
+        foci = self.focal_pattern.get_targets(target)
+        for focus in foci:
+            self.check_target(focus)
+        sequence = self._sequence_for_foci(on_pulse_mismatch, foci)
         if params is None:
             params = sim_options.setup_sim_scene(self.seg_method, volume=volume)
 
         delays_to_stack: List[np.ndarray] = []
         apodizations_to_stack: List[np.ndarray] = []
         simulation_result_aggregated: xa.Dataset = xa.Dataset()
-        foci: List[Point] = self.focal_pattern.get_targets(target)
 
-        # updating solution sequence if pulse mismatch
-        if (self.sequence.pulse_count % len(foci)) != 0:
-            self.fix_pulse_mismatch(on_pulse_mismatch, foci)
         # run simulation and aggregate the results
         for focus in foci:
             self.logger.info(f"Beamform for focus {focus}...")
@@ -339,7 +346,7 @@ class Protocol:
             apodizations=np.stack(apodizations_to_stack, axis=0),
             pulse=self.pulse,
             voltage=voltage,
-            sequence=self.sequence,
+            sequence=sequence,
             foci=foci,
             target=target,
             simulation_result=xa.Dataset(),
