@@ -35,9 +35,7 @@ logger = logging.getLogger(__name__)
 
 def _construct_nc_filepath_from_json_filepath(json_filepath:Path) -> Path:
     """Construct a default filepath to netCDF file given filepath to associated solution json file."""
-    nc_filename = json_filepath.name.split(".")[0] + ".nc"
-    nc_filepath = json_filepath.parent / nc_filename
-    return nc_filepath
+    return json_filepath.with_suffix(".nc")
 
 
 def has_multiple_foci(solution: Solution | dict) -> bool:
@@ -677,6 +675,8 @@ class Solution:
         nc_filepath: netCDF file location, containing the simulation results.
             If None then it will be assumed to be saved in the same directory as the json file, with the same name but with
             the extension *.nc. This is the default saving behavior of Solution.to_files.
+            For older saves such as demo.v1.json paired with demo.nc, verify that the
+            data belongs to this solution and supply nc_filepath explicitly.
         """
         if nc_filepath is None:
             nc_filepath = _construct_nc_filepath_from_json_filepath(json_filepath)

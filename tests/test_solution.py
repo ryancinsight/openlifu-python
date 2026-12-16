@@ -125,6 +125,27 @@ def test_save_load_solution(example_solution: Solution, tmp_path: Path):
     assert dataclasses_are_equal(Solution.from_files(json_filepath), example_solution)
 
 
+def test_dotted_solution_names_keep_separate_datasets(tmp_path: Path):
+    for version in (1, 2):
+        solution = Solution(id=f"v{version}", simulation_result=xa.Dataset({"field": ("x", [version])}))
+        solution.to_files(tmp_path / f"demo.v{version}.json")
+
+    for version in (1, 2):
+        loaded = Solution.from_files(tmp_path / f"demo.v{version}.json")
+        assert loaded.id == f"v{version}"
+        assert loaded.simulation_result.field.item() == version
+        assert (tmp_path / f"demo.v{version}.nc").is_file()
+
+
+def test_legacy_dotted_solution_requires_explicit_companion(tmp_path: Path):
+    path = tmp_path / "demo.v1.json"
+    legacy = tmp_path / "demo.nc"
+    Solution().to_files(path, nc_filepath=legacy)
+    with pytest.raises(FileNotFoundError):
+        Solution.from_files(path)
+    assert Solution.from_files(path, nc_filepath=legacy).simulation_result.identical(xa.Dataset())
+
+
 def test_save_load_solution_custom_dataset_filepath(example_solution: Solution, tmp_path: Path):
     """Test that a solution can be saved to and loaded from disk faithfully, this time with a custom path for simulation data."""
     json_filepath = tmp_path/"some_directory"/"example_soln.json"
