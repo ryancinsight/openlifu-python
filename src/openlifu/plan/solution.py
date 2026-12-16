@@ -150,6 +150,19 @@ class Solution:
         """Get the number of foci"""
         return len(self.foci)
 
+    def _focus_indices(self, fields: xa.Dataset | xa.DataArray) -> np.ndarray:
+        """Return the solution focus index for each stored row of the fields."""
+        dim = "focal_point_index"
+        n = self.num_foci()
+        if not n or fields.sizes.get(dim) != n:
+            raise ValueError("Expected one field per focus.")
+        if dim not in fields.coords:
+            return np.arange(n)
+        indices = fields.coords[dim].to_numpy()
+        if not np.array_equal(np.sort(indices), np.arange(n)):
+            raise ValueError("Expected unique zero-based focus indices.")
+        return indices.astype(int)
+
     def simulate(self,
         params: xa.Dataset,
         sim_options: SimSetup | None = None,
@@ -253,6 +266,7 @@ class Solution:
                 raise ValueError("No simulation result provided for analysis, and no simulation result found in the Solution.")
             simulation_result = self.simulation_result
 
+        rows_by_focus = np.argsort(self._focus_indices(simulation_result))
         self._require_finite_results(simulation_result)
         pnp_MPa_all = rescale_data_arr(
             rescale_coords(simulation_result["p_min"], options.distance_units, copy_data=False), "MPa"
@@ -284,9 +298,9 @@ class Solution:
 
         power_W = np.zeros(self.num_foci())
         TIC = np.zeros(self.num_foci())
-        for focus_index in range(self.num_foci()):
-            pnp_MPa = pnp_MPa_all.isel(focal_point_index=focus_index)
-            ipa_Wcm2 = ipa_Wcm2_all.isel(focal_point_index=focus_index)
+        for focus_index, row in enumerate(rows_by_focus):
+            pnp_MPa = pnp_MPa_all.isel(focal_point_index=row)
+            ipa_Wcm2 = ipa_Wcm2_all.isel(focal_point_index=row)
             focus = self.foci[focus_index].get_position(units=options.distance_units)
             focus_mm = self.foci[focus_index].get_position(units="mm")
             solution_analysis.target_position_lat_mm += [focus_mm[0]]
@@ -468,15 +482,18 @@ class Solution:
 
         apod_factors, v0, v1 = self.compute_scaling_factors(focal_pattern, analysis)
 
+        indices = self._focus_indices(self.simulation_result)
         if "unscaled_mainlobe_pnp_MPa" not in self.simulation_result:
-            self.simulation_result["unscaled_mainlobe_pnp_MPa"] = ("focal_point_index", analysis.mainlobe_pnp_MPa)
+            peaks = np.asarray(analysis.mainlobe_pnp_MPa)[indices]
+            self.simulation_result["unscaled_mainlobe_pnp_MPa"] = ("focal_point_index", peaks)
             self.simulation_result["pressure_scale_factor"] = ("focal_point_index", np.ones(self.num_foci()))
-        for i in range(self.num_foci()):
+        for row, i in enumerate(indices):
             scaling = v1/v0*apod_factors[i]
-            self.simulation_result["pressure_scale_factor"].data[i] *= scaling
-            self.simulation_result['p_min'][i].data *= scaling
-            self.simulation_result['p_max'][i].data *= scaling
-            self.simulation_result['intensity'][i].data *= scaling**2
+            indexer = {"focal_point_index": row}
+            self.simulation_result["pressure_scale_factor"].data[row] *= scaling
+            self.simulation_result["p_min"][indexer] *= scaling
+            self.simulation_result["p_max"][indexer] *= scaling
+            self.simulation_result["intensity"][indexer] *= scaling**2
             self.apodizations[i] = self.apodizations[i]*apod_factors[i]
         self.voltage = v1
 
@@ -511,15 +528,9 @@ class Solution:
         dim = "focal_point_index"
         if n == 1 and dim not in intensity.dims:
             return intensity.copy(deep=True)
-        if not n or intensity.sizes.get(dim) != n:
-            raise ValueError("Expected one intensity field per focus.")
+        indices = self._focus_indices(intensity)
         cycles, extra = divmod(self.sequence.pulse_count, n)
-        counts = cycles + (np.arange(n) < extra)
-        if dim in intensity.coords:
-            labels = intensity.coords[dim].values
-            if not np.array_equal(np.sort(labels), np.arange(n)):
-                raise ValueError("Expected unique zero-based focus indices.")
-            counts = counts[labels.astype(int)]
+        counts = cycles + (indices < extra)
         weights = xa.DataArray(counts, dims=[dim])
         return intensity.weighted(weights).mean(dim, skipna=False, keep_attrs=True)
 

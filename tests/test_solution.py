@@ -243,6 +243,44 @@ def test_output_power_uses_amplitude_weights_only_once(example_solution: Solutio
     assert sol.analyze().power_W == pytest.approx(full / 4)
 
 
+@pytest.fixture
+def two_focus_solution(example_solution: Solution) -> Solution:
+    solution = example_solution
+    solution.foci = [Point(position=[x, 0., 0.5], units="m") for x in (0., 0.5)]
+    solution.delays = np.zeros((2, 4))
+    solution.apodizations = np.ones((2, 4))
+    ds = xa.concat([solution.simulation_result] * 2, dim="focal_point_index")
+    for name in ("p_min", "p_max", "intensity"):
+        ds[name].data[:] = 0.
+        ds[name].data[0, 0, 0, 1] = 1.e6
+        ds[name].data[1, 1, 0, 1] = 2.e6
+    solution.simulation_result = ds.assign_coords(focal_point_index=[0, 1])
+    return solution
+
+
+def test_analysis_respects_focus_labels(two_focus_solution: Solution):
+    solution = two_focus_solution
+    ds = solution.simulation_result
+    for dataset in (ds, ds.drop_vars("focal_point_index"), ds.isel(focal_point_index=[1, 0])):
+        assert solution.analyze(simulation_result=dataset).mainlobe_pnp_MPa == pytest.approx([1., 2.])
+    with pytest.raises(ValueError, match="unique zero-based"):
+        solution.analyze(simulation_result=ds.assign_coords(focal_point_index=[1, 1]))
+
+
+def test_scale_respects_focus_labels_and_axis_order(two_focus_solution: Solution):
+    solution = two_focus_solution
+    ds = solution.simulation_result.isel(focal_point_index=[1, 0]).transpose("x", "focal_point_index", "y", "z")
+    solution.simulation_result = ds
+    solution.scale(SinglePoint(target_pressure=1.e6, units="Pa"))
+    np.testing.assert_array_equal(ds.focal_point_index, [1, 0])
+    np.testing.assert_allclose(ds.unscaled_mainlobe_pnp_MPa, [2., 1.])
+    np.testing.assert_allclose(ds.pressure_scale_factor, [0.5, 1.])
+    for name in ("p_min", "p_max"):
+        np.testing.assert_allclose(ds[name].max(("x", "y", "z")), [1.e6, 1.e6])
+    np.testing.assert_allclose(ds.intensity.max(("x", "y", "z")), [0.5e6, 1.e6])
+    np.testing.assert_allclose(solution.apodizations[:, 0], [1., 0.5])
+
+
 def test_solution_analyze_ratios(example_solution: Solution):
     """Test the calculation of mainlobe to sidelobe ratios in Solution.analyze()"""
     solution = example_solution
