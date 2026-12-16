@@ -265,7 +265,8 @@ class SolutionAnalysisOptions(DictMixin):
     """Size of the beamwidth search, in the units provided for Distance units (`distance_units`). The beamwidth is found along the lateral and elevation lines perpendicular to the focus axis."""
 
     sidelobe_radius: Annotated[float, OpenLIFUFieldData("Sidelobe radius", "Size of the sidelobe mask, in the units provided for Distance units (`distance_units`)")] = 3e-3
-    """Size of the sidelobe mask, in the units provided for Distance units (`distance_units`). Pressure outside of this ellipsoid (scaled by `mainlobe_aspect_ratio`) is considered outside of the focal region."""
+    """Size of the sidelobe mask in `distance_units`. NaN selects the mainlobe radius.
+    Pressure outside this ellipsoid (scaled by `mainlobe_aspect_ratio`) is outside the focal region."""
 
     sidelobe_zmin: Annotated[float, OpenLIFUFieldData("Sidelobe minimum z", "Minimum z coordinate of the sidelobe mask, in the units provided for Distance units (`distance_units`)")] = 1e-3
     """Minimum z coordinate of the sidelobe mask, in the units provided for Distance units (`distance_units`). This value is used to ignore emitted pressure artifacts."""
@@ -290,14 +291,15 @@ class SolutionAnalysisOptions(DictMixin):
         self.mainlobe_aspect_ratio = tuple(self.mainlobe_aspect_ratio)  # Ensure it's a tuple
         if not all(isinstance(x, int | float) for x in self.mainlobe_aspect_ratio):
             raise TypeError("Mainlobe aspect ratio must contain only numbers")
-        if not isinstance(self.mainlobe_radius, int | float) or self.mainlobe_radius <= 0:
-            raise ValueError("Mainlobe radius must be a positive number")
-        if not isinstance(self.beamwidth_radius, int | float) or self.beamwidth_radius <= 0:
-            raise ValueError("Beamwidth radius must be a positive number")
-        if not isinstance(self.sidelobe_radius, int | float) or self.sidelobe_radius <= 0:
-            raise ValueError("Sidelobe radius must be a positive number")
-        if not isinstance(self.sidelobe_zmin, int | float) or self.sidelobe_zmin < 0:
-            raise ValueError("Sidelobe minimum z must be a non-negative number")
+        if not all(np.isfinite(x) and x > 0 for x in self.mainlobe_aspect_ratio):
+            raise ValueError("Mainlobe aspect ratios must be finite and positive")
+        for name, radius in (("Mainlobe", self.mainlobe_radius), ("Beamwidth", self.beamwidth_radius)):
+            if not isinstance(radius, int | float) or not np.isfinite(radius) or radius <= 0:
+                raise ValueError(f"{name} radius must be finite and positive")
+        if not isinstance(self.sidelobe_radius, int | float) or np.isinf(self.sidelobe_radius) or self.sidelobe_radius <= 0:
+            raise ValueError("Sidelobe radius must be finite and positive or NaN")
+        if not isinstance(self.sidelobe_zmin, int | float) or not np.isfinite(self.sidelobe_zmin) or self.sidelobe_zmin < 0:
+            raise ValueError("Sidelobe minimum z must be finite and non-negative")
         if not isinstance(self.distance_units, str):
             raise TypeError("Distance units must be a string")
         if getunittype(self.distance_units) != 'distance':

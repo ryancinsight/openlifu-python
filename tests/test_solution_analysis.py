@@ -89,6 +89,20 @@ def test_to_dict_from_dict_solution_analysis_options(example_solution_analysis_o
     assert new_options == example_solution_analysis_options
 
 
+@pytest.mark.parametrize("invalid", [
+    {"mainlobe_aspect_ratio": (1., 0., 1.)},
+    {"mainlobe_aspect_ratio": (1., 1., -1.)},
+    {"mainlobe_aspect_ratio": (math.nan, 1., 1.)},
+    {"mainlobe_radius": math.inf},
+    {"beamwidth_radius": math.nan},
+    {"sidelobe_radius": math.inf},
+    {"sidelobe_zmin": math.nan},
+])
+def test_invalid_analysis_geometry(invalid):
+    with pytest.raises(ValueError, match="finite"):
+        SolutionAnalysisOptions(**invalid)
+
+
 # ---- Tests for model_tx_temperature_rise ----
 
 # Valid mid-range parameters used as a baseline throughout the tests.

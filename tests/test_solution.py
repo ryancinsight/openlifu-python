@@ -14,6 +14,7 @@ from pytest_mock import MockerFixture
 from openlifu import Point, Pulse, Sequence, Solution, Transducer
 from openlifu.bf.focal_patterns import SinglePoint
 from openlifu.plan import SolutionAnalysis
+from openlifu.plan.solution_analysis import SolutionAnalysisOptions
 from openlifu.xdc.element import Element
 
 
@@ -281,6 +282,17 @@ def test_scale_respects_focus_labels_and_axis_order(two_focus_solution: Solution
     np.testing.assert_allclose(solution.apodizations[:, 0], [1., 0.5])
 
 
+@pytest.mark.parametrize("missing", [np.nan, float("nan")])
+def test_missing_sidelobe_radius_uses_mainlobe_without_mutation(example_solution: Solution, missing):
+    options = SolutionAnalysisOptions(sidelobe_radius=missing)
+    explicit = SolutionAnalysisOptions(sidelobe_radius=options.mainlobe_radius)
+    expected = example_solution.analyze(options=explicit)
+    actual = example_solution.analyze(options=options)
+    assert actual.sidelobe_pnp_MPa == pytest.approx(expected.sidelobe_pnp_MPa)
+    assert actual.sidelobe_isppa_Wcm2 == pytest.approx(expected.sidelobe_isppa_Wcm2)
+    assert np.isnan(options.sidelobe_radius)
+
+
 def test_solution_analyze_ratios(example_solution: Solution):
     """Test the calculation of mainlobe to sidelobe ratios in Solution.analyze()"""
     solution = example_solution
@@ -321,7 +333,6 @@ def test_solution_analyze_ratios(example_solution: Solution):
         }
     )
 
-    from openlifu.plan.solution_analysis import SolutionAnalysisOptions
     # Ensure options make the chosen voxels the max in their respective regions
     # Focus is at (0,0,0.05). Mainlobe radius will capture p_min_data[0,1,0,1]
     # Sidelobe radius will capture p_min_data[0,2,0,2] if it's outside mainlobe.

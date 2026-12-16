@@ -275,9 +275,7 @@ class Solution:
             rescale_coords(simulation_result["intensity"], options.distance_units, copy_data=False), "W/cm^2"
         )
 
-        if options.sidelobe_radius is np.nan:
-            options.sidelobe_radius = options.mainlobe_radius
-
+        sidelobe_radius = options.mainlobe_radius if np.isnan(options.sidelobe_radius) else options.sidelobe_radius
 
         standoff_Z = options.standoff_density * 1500
         c_tic = 40e-3  # W cm-1
@@ -322,7 +320,7 @@ class Solution:
                 pnp_MPa, focus, origin=origin, aspect_ratio=options.mainlobe_aspect_ratio
             )
             mainlobe_mask = distance < options.mainlobe_radius
-            sidelobe_mask = distance > options.sidelobe_radius
+            sidelobe_mask = distance > sidelobe_radius
             del distance
             z_dim = pnp_MPa.dims[2]
             z_mask = pnp_MPa.coords[z_dim] > options.sidelobe_zmin
