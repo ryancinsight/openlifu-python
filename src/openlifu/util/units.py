@@ -96,17 +96,15 @@ def getunitconversion(from_unit, to_unit, unitratio=None, constant=None):
 def getsiscale(unit, type):
     type = type.lower()
 
+    if type == 'distance' and unit.lower() in ('micron', 'microns'):
+        unit = 'um'
+
     if type in ['distance', 'area', 'volume']:
-        idx = unit.find('meters')
+        idx = unit.find('meter')
         if idx == -1:
-            idx = unit.find('meter')
+            idx = unit.rfind('m')
             if idx == -1:
-                if unit.lower() == 'micron':
-                    idx = 6
-                else:
-                    idx = unit.rfind('m')
-                    if idx == -1:
-                        idx = len(unit)
+                idx = len(unit)
 
     elif type == 'time':
         idx = unit.find('seconds')

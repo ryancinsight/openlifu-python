@@ -7,6 +7,7 @@ from xarray import DataArray, Dataset
 from openlifu.util.units import (
     get_ndgrid_from_arr,
     getsiscale,
+    getunitconversion,
     rescale_coords,
     rescale_data_arr,
 )
@@ -51,6 +52,12 @@ def test_getsiscale():
     assert getsiscale('MHz', 'frequency') == 1e6
     assert getsiscale('GHz', 'frequency') == 1e9
     assert getsiscale('THz', 'frequency') == 1e12
+
+
+@pytest.mark.parametrize("unit", ["micron", "microns", "Microns", "um", "µm", "μm", "micrometers"])
+def test_micron_conversions(unit: str):
+    assert getunitconversion(unit, "mm") == pytest.approx(0.001)
+    assert getunitconversion("mm", unit) == pytest.approx(1000)
 
 
 def test_rescale_data_arr(example_xarr: Dataset):
