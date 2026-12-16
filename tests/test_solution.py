@@ -171,6 +171,16 @@ def test_solution_created_date():
     assert(now - tolerance <= solution.date_created <= now + tolerance)
 
 
+def test_output_power_uses_amplitude_weights_only_once(example_solution: Solution):
+    sol = example_solution
+    sol.foci[0] = Point(position=np.array([0., 0., 0.5]), units="m")
+    sol.apodizations[:] = 1.
+    full = sol.analyze().power_W
+    sol.apodizations[:] = 0.5
+    assert full > 0
+    assert sol.analyze().power_W == pytest.approx(full / 4)
+
+
 def test_solution_analyze_ratios(example_solution: Solution):
     """Test the calculation of mainlobe to sidelobe ratios in Solution.analyze()"""
     solution = example_solution
@@ -284,11 +294,8 @@ def test_solution_analyze_ratios(example_solution: Solution):
     solution.simulation_result['p_min'].data = p_min_data_case4
     solution.simulation_result['intensity'].data = intensity_data # Keep intensity same
 
-    analysis_case4 = solution.analyze(options=options)
-    assert analysis_case4.mainlobe_pnp_MPa[0] == 0.0
-    # Ensure sidelobe is picked up as non-zero
-    assert analysis_case4.sidelobe_pnp_MPa[0] > 0, "Sidelobe PNP was zero for Case 4, expected non-zero."
-    assert analysis_case4.sidelobe_to_mainlobe_pressure_ratio[0] == np.inf # 0.5 / 0 == inf
+    with pytest.raises(ValueError, match="invalid mainlobe pressure"):
+        solution.analyze(options=options)
 
     # Case 5: Mainlobe intensity is zero, Sidelobe is non-zero
     intensity_data_case5 = np.zeros((1,3,1,3))
@@ -306,10 +313,8 @@ def test_solution_analyze_ratios(example_solution: Solution):
     solution.simulation_result['p_min'].data = p_min_data_case6
     solution.simulation_result['intensity'].data = intensity_data # Keep intensity same
 
-    analysis_case6 = solution.analyze(options=options)
-    assert analysis_case6.mainlobe_pnp_MPa[0] == 0.0
-    assert analysis_case6.sidelobe_pnp_MPa[0] == 0.0
-    assert np.isnan(analysis_case6.sidelobe_to_mainlobe_pressure_ratio[0]) # 0 / 0 == nan
+    with pytest.raises(ValueError, match="invalid mainlobe pressure"):
+        solution.analyze(options=options)
 
     # Case 7: Mainlobe and Sidelobe intensity are zero
     intensity_data_case7 = np.zeros((1,3,1,3))
