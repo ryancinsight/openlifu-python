@@ -181,6 +181,8 @@ class Solution:
                     "gpu": use_gpu
                 }
             run_simulation_kwargs.update(sim_options.options)
+            if self.num_foci() > 1:
+                run_simulation_kwargs["complete_pulse"] = True
             simulation_output_xarray = run_simulation(
                 **run_simulation_kwargs)
             simulation_outputs_to_stack.append(simulation_output_xarray)
@@ -461,8 +463,12 @@ class Solution:
 
         apod_factors, v0, v1 = self.compute_scaling_factors(focal_pattern, analysis)
 
+        if "unscaled_mainlobe_pnp_MPa" not in self.simulation_result:
+            self.simulation_result["unscaled_mainlobe_pnp_MPa"] = ("focal_point_index", analysis.mainlobe_pnp_MPa)
+            self.simulation_result["pressure_scale_factor"] = ("focal_point_index", np.ones(self.num_foci()))
         for i in range(self.num_foci()):
             scaling = v1/v0*apod_factors[i]
+            self.simulation_result["pressure_scale_factor"].data[i] *= scaling
             self.simulation_result['p_min'][i].data *= scaling
             self.simulation_result['p_max'][i].data *= scaling
             self.simulation_result['intensity'][i].data *= scaling**2

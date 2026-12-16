@@ -383,6 +383,11 @@ class Protocol:
             simulation_result_aggregated['p_min'] = pnp_aggregated
             simulation_result_aggregated['p_max'] = ppp_aggregated
             simulation_result_aggregated['intensity'] = intensity_aggregated
+            if "partial_field" in solution.simulation_result:
+                partial = int(solution.simulation_result["partial_field"].any())
+                simulation_result_aggregated.attrs["partial_field"] = partial
+                for field in ("p_min", "p_max", "intensity"):
+                    simulation_result_aggregated[field].attrs["partial_field"] = partial
             solution_analysis = solution.analyze(options=analysis_options, param_constraints=self.param_constraints)
         else:
             simulation_result_aggregated = None
