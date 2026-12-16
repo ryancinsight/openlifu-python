@@ -128,6 +128,30 @@ def test_solution_dict_round_trip(example_solution: Solution, include_simulation
         assert dataclasses_are_equal(Solution.from_dict(data), example_solution)
 
 
+def test_solution_serialization_skips_unused_dataset_copy(example_solution: Solution, monkeypatch):
+    dataset = example_solution.simulation_result
+    original_deepcopy = xa.Dataset.__deepcopy__
+
+    def check_deepcopy(obj, memo):
+        assert obj is not dataset, "Serialization copied the full simulation dataset"
+        return original_deepcopy(obj, memo)
+
+    monkeypatch.setattr(xa.Dataset, "__deepcopy__", check_deepcopy)
+    metadata = example_solution.to_dict()
+    assert "simulation_result" not in metadata
+    assert not np.shares_memory(metadata["delays"], example_solution.delays)
+    for include in (False, True):
+        encoded = example_solution.to_json(include_simulation_data=include, compact=True)
+        assert ("simulation_result" in json.loads(encoded)) == include
+    assert example_solution.simulation_result is dataset
+
+
+def test_solution_dict_includes_independent_dataset(example_solution: Solution):
+    dataset = example_solution.to_dict(include_simulation_data=True)["simulation_result"]
+    assert dataset.identical(example_solution.simulation_result)
+    assert not np.shares_memory(dataset.p_min.data, example_solution.simulation_result.p_min.data)
+
+
 def test_solution_from_dict_preserves_json_input(example_solution: Solution):
     encoded = example_solution.to_json(include_simulation_data=False, compact=True)
     data = json.loads(encoded)

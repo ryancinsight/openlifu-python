@@ -4,7 +4,7 @@ import base64
 import json
 import logging
 import tempfile
-from copy import deepcopy
+from copy import copy, deepcopy
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -547,26 +547,28 @@ class Solution:
 
         Returns: A dictionary representing the complete Solution object.
         """
-        solution_dict = asdict(self)
-        if 'logger' in solution_dict:
-            solution_dict.pop('logger')
+        if include_simulation_data:
+            return asdict(self)
 
-        if not include_simulation_data:
-            solution_dict.pop('simulation_result')
-
+        # asdict recursively copies every field. Exclude the volume on a
+        # shallow copy so metadata remains a snapshot and self is untouched.
+        metadata = copy(self)
+        metadata.simulation_result = xa.Dataset()
+        solution_dict = asdict(metadata)
+        solution_dict.pop('simulation_result')
         return solution_dict
 
     def to_json(self, include_simulation_data: bool, compact: bool) -> str:
         """Serialize a Solution to a json string
 
         Args:
-            include_array_data: if enabled then large simulation data arrays are serialized somehow into the json,
+            include_simulation_data: if enabled then simulation data arrays are embedded in the JSON,
                 so that they can be recovered via `from_json` alone. otherwise they are excluded.
             compact: if enabled then the string is compact (not pretty). Disable for pretty.
 
         Returns: A json string representing the complete Solution object.
         """
-        solution_dict = asdict(self)
+        solution_dict = self.to_dict()
 
         if include_simulation_data:
             # Serialize xarray dataset into a string
@@ -577,12 +579,9 @@ class Solution:
                 # (to_netcdf can write to general byte stream instead of a file, but its behavior is changing
                 # in a way that will likely break how we do it in only some python versions,
                 # so writing to a tempfile is a fool proof solution across versions until to_netcdf stabilizes in its behavior)
-                raw_bytes = tmp_path.read_bytes()
+                solution_dict['simulation_result'] = base64.b64encode(tmp_path.read_bytes()).decode('utf-8')
             finally:
                 tmp_path.unlink(missing_ok=True)
-            solution_dict['simulation_result'] = base64.b64encode(raw_bytes).decode('utf-8')
-        else:
-            solution_dict.pop('simulation_result')
 
         if compact:
             return json.dumps(solution_dict, separators=(',', ':'), cls=PYFUSEncoder)
