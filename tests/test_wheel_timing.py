@@ -4,7 +4,8 @@ import numpy as np
 import pytest
 import xarray as xa
 
-from openlifu import Point, Protocol, SimSetup, Transducer
+from openlifu import Point, Protocol, Sequence, SimSetup, Transducer
+from openlifu.bf.focal_patterns import Wheel
 from openlifu.plan.solution import Solution
 from openlifu.sim.kwave_if import _pulse_window, get_kgrid
 
@@ -29,6 +30,35 @@ def test_aggregate_carries_preview_flag(mocker):
     mocker.patch.object(Solution, "analyze", return_value=None)
     _, aggregate, _ = protocol.calc_solution(Point(), Transducer(), params=xa.Dataset(), scale=False)
     assert aggregate.attrs["partial_field"] == aggregate.p_min.attrs["partial_field"] == 1
+
+
+def test_aggregate_copies_only_retained_data(mocker, monkeypatch):
+    protocol = Protocol(focal_pattern=Wheel(num_spokes=1), sequence=Sequence(pulse_count=2, pulse_train_interval=0))
+    mocker.patch.object(protocol, "beamform", return_value=(np.zeros(1), np.ones(1)))
+    ds = xa.Dataset(
+        {key: (("focal_point_index", "x"), [[1., 4.], [3., 2.]]) for key in ("p_min", "p_max", "intensity")},
+        coords={"x": [0., 1.]},
+        attrs={"metadata": {"source": "original"}},
+    )
+    ds["retained"] = ("x", [5., 6.])
+    mocker.patch.object(Solution, "simulate", return_value=ds)
+    mocker.patch.object(Solution, "analyze", return_value=None)
+    original_deepcopy = xa.Dataset.__deepcopy__
+
+    def check_deepcopy(obj, memo):
+        assert obj is not ds, "Aggregation copied the full per-focus dataset"
+        return original_deepcopy(obj, memo)
+
+    monkeypatch.setattr(xa.Dataset, "__deepcopy__", check_deepcopy)
+    _, aggregate, _ = protocol.calc_solution(Point(), Transducer(), params=xa.Dataset(), scale=False)
+    assert "focal_point_index" not in aggregate.dims
+    np.testing.assert_array_equal(aggregate.p_min, [3., 4.])
+    np.testing.assert_array_equal(aggregate.p_max, [3., 4.])
+    np.testing.assert_array_equal(aggregate.intensity, [2., 3.])
+    aggregate.retained.data[0] = 0.
+    aggregate.attrs["metadata"]["source"] = "modified"
+    assert ds.retained.data[0] == 5.
+    assert ds.attrs["metadata"]["source"] == "original"
 
 
 def test_independent_time_controls():

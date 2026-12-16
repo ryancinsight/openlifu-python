@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import logging
 import math
-from copy import deepcopy
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from enum import Enum
@@ -378,8 +377,8 @@ class Protocol:
             pnp_aggregated = solution.simulation_result['p_min'].max(dim="focal_point_index", keep_attrs=True)
             ppp_aggregated = solution.simulation_result['p_max'].max(dim="focal_point_index", keep_attrs=True)
             intensity_aggregated = solution.mean_intensity(solution.simulation_result["intensity"])
-            simulation_result_aggregated = deepcopy(solution.simulation_result)
-            simulation_result_aggregated = simulation_result_aggregated.drop_dims("focal_point_index")
+            # Copy only the independent variables and metadata that survive aggregation.
+            simulation_result_aggregated = solution.simulation_result.drop_dims("focal_point_index").copy(deep=True)
             simulation_result_aggregated['p_min'] = pnp_aggregated
             simulation_result_aggregated['p_max'] = ppp_aggregated
             simulation_result_aggregated['intensity'] = intensity_aggregated
