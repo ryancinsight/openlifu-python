@@ -4,6 +4,7 @@ import base64
 import json
 import logging
 import tempfile
+from copy import deepcopy
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -597,13 +598,13 @@ class Solution:
 
         Returns: The new Solution object.
         """
-        # Convert the dictionary back into a Solution object
-        solution_dict["date_created"] = datetime.fromisoformat(solution_dict["date_created"])
-        if solution_dict["delays"] is not None:
-            solution_dict["delays"] = np.array(solution_dict["delays"])
-        if solution_dict["apodizations"] is not None:
-            solution_dict["apodizations"] = np.array(solution_dict["apodizations"], ndmin=2)
-            solution_dict["apodizations"] = np.array(solution_dict["apodizations"], ndmin=2)
+        # Nested loaders may modify their inputs. Keep the dataset by reference
+        # and let __post_init__ handle the delay and apodization arrays once.
+        solution_dict = solution_dict.copy()
+        for key in ("transducer", "pulse", "sequence", "foci", "target"):
+            solution_dict[key] = deepcopy(solution_dict[key])
+        if not isinstance(solution_dict["date_created"], datetime):
+            solution_dict["date_created"] = datetime.fromisoformat(solution_dict["date_created"])
         if solution_dict["transducer"] is not None:
             solution_dict["transducer"] = Transducer.from_dict(solution_dict["transducer"])
         solution_dict["pulse"] = Pulse.from_dict(solution_dict["pulse"])

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from dataclasses import fields
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -116,6 +117,22 @@ def test_json_serialize_deserialize_solution(
     else:
         solution_reconstructed = Solution.from_json(solution_json, simulation_result=solution.simulation_result)
     assert dataclasses_are_equal(solution_reconstructed, solution)
+
+
+@pytest.mark.parametrize("include_simulation_data", [True, False])
+def test_solution_dict_round_trip(example_solution: Solution, include_simulation_data: bool):
+    data = example_solution.to_dict(include_simulation_data=include_simulation_data)
+    if not include_simulation_data:
+        example_solution.simulation_result = xa.Dataset()
+    for _ in range(2):
+        assert dataclasses_are_equal(Solution.from_dict(data), example_solution)
+
+
+def test_solution_from_dict_preserves_json_input(example_solution: Solution):
+    encoded = example_solution.to_json(include_simulation_data=False, compact=True)
+    data = json.loads(encoded)
+    Solution.from_dict(data)
+    assert data == json.loads(encoded)
 
 
 def test_save_load_solution(example_solution: Solution, tmp_path: Path):
