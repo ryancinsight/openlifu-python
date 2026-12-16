@@ -21,12 +21,50 @@ def get_kgrid(coords: xa.Coordinates, t_end = 0, dt = 0, sound_speed_ref=1500, c
     sz = [len(coord) for coord in coords.values()]
     dx = [np.diff(coord)[0]*scl for coord in coords.values()]
     kgrid = kWaveGrid(sz, dx)
-    if dt == 0 or t_end == 0:
-        kgrid.makeTime(sound_speed_ref, cfl)
-    else:
-        Nt = round(t_end / dt)
-        kgrid.setTime(Nt, dt)
+    if not np.isfinite([dt, t_end, cfl]).all() or dt < 0 or t_end < 0 or cfl <= 0:
+        raise ValueError("Invalid simulation timing")
+    kgrid.makeTime(sound_speed_ref, cfl)
+    if dt or t_end:
+        step = dt or kgrid.dt
+        duration = t_end or kgrid.Nt * kgrid.dt
+        kgrid.setTime(max(1, int(np.ceil(duration / step - 1e-10))), step)
     return kgrid
+
+def _pulse_window(grid, freq, cycles, delays, t_end, transit, complete_pulse, preview_cycles):
+    """Return the source cycle count and per-focus timing record, in SI units."""
+    if not np.isfinite([cycles, freq, transit]).all() or min(cycles, freq, transit) <= 0:
+        raise ValueError("Invalid pulse or transit time")
+    if not np.isfinite(delays).all() or np.min(delays) < 0:
+        raise ValueError("Invalid element delays")
+    used = cycles
+    if preview_cycles is not None:
+        if type(preview_cycles) is not int or not 1 <= preview_cycles <= cycles:
+            raise ValueError("preview_cycles must be a positive integer up to the requested cycle count")
+        used = preview_cycles
+    dt = float(grid.dt)
+    delay_samples = int(max(delays) / dt)  # Match Transducer.calc_output.
+    samples = max(1, round(used / (freq * dt)))
+    required = delay_samples + samples + int(np.ceil(transit / dt))
+    if complete_pulse or preview_cycles is not None:
+        if t_end and grid.Nt < required:
+            raise ValueError("Simulation window is too short for the source, delays and propagation")
+        if grid.Nt < required:
+            grid.setTime(required, dt)
+    available = int(grid.Nt) - delay_samples
+    if available <= 0:
+        raise ValueError("Simulation window ends before the final element starts")
+    emitted = min(samples, available)
+    partial = int(used < cycles or int(grid.Nt) < required)
+    if partial:
+        logging.warning("Partial field simulation, %.3f source cycles sampled of %s requested", emitted * dt * freq, cycles)
+    # Avoid constructing a long signal only to clip it at the end of the window.
+    generated_cycles = used if emitted == samples else emitted * dt * freq
+    return generated_cycles, {
+        "requested_cycles": float(cycles), "source_samples": emitted, "source_cycles": emitted * dt * freq,
+        "requested_t_end_s": float(t_end), "solver_steps": int(grid.Nt), "solver_dt_s": dt,
+        "solver_duration_s": int(grid.Nt) * dt, "partial_field": partial,
+    }
+
 
 def get_karray(arr: xdc.Transducer,
                bli_tolerance: float = 0.05,
@@ -76,6 +114,15 @@ def get_source(kgrid, karray, source_sig):
     logging.info("Getting binary mask")
     source.p_mask = karray.get_array_binary_mask(kgrid)
     logging.info("Getting distributed source signal")
+    # The distributed matrix and the solver input copy coexist in memory.
+    try:
+        import psutil
+    except ImportError:
+        pass
+    else:
+        matrix_bytes = int(np.count_nonzero(source.p_mask)) * source_sig.shape[1] * (4 if karray.single_precision else 8)
+        if 2 * matrix_bytes > psutil.virtual_memory().available:
+            raise MemoryError("Insufficient RAM for k-Wave source and copy. Use an explicit preview_cycles field preview.")
     source.p = karray.get_distributed_source_signal(kgrid, source_sig)
     return source
 
@@ -97,7 +144,9 @@ def run_simulation(arr: xdc.Transducer,
                    return_kwave_inputs: bool = False,
                    sensor_record: List[str] = ['p_max', 'p_min'],
                    _source = None,
-                   _sensor = None
+                   _sensor = None,
+                   complete_pulse: bool = False,
+                   preview_cycles: int | None = None,
 ):
     """ Run a k-wave simulation for the given transducer array and parameters.
     Args:
@@ -109,6 +158,8 @@ def run_simulation(arr: xdc.Transducer,
             element in the transducer array. If None, no apodization will be applied.
         freq: The frequency of the input signal in Hz. Default is 1 MHz.
         cycles: The number of cycles in the input signal. Default is 20.
+        complete_pulse: Include delays, source duration and a grid transit in the window.
+        preview_cycles: Explicit shorter source for a field preview, with a full transit.
         amplitude: The amplitude of the input signal. Default is 1.
         dt: The time step for the simulation in seconds. If 0, it will be automatically calculated based on the CFL condition.
         t_end: The total time for the simulation in seconds. If 0, it will be automatically calculated based on the input signal duration and the CFL condition.
@@ -139,9 +190,12 @@ def run_simulation(arr: xdc.Transducer,
     delays = delays if delays is not None else np.zeros(arr.numelements())
     apod = apod if apod is not None else np.ones(arr.numelements())
     kgrid = get_kgrid(params.coords, dt=dt, t_end=t_end, cfl=cfl)
-    t = np.arange(0, np.min([cycles / freq, (kgrid.Nt-np.ceil(max(delays)/kgrid.dt))*kgrid.dt]), kgrid.dt)
-    if cycles/freq > t[-1]:
-        cycles = np.ceil(t[-1]*freq)
+    speed = params["sound_speed"]
+    slowest = float(speed.attrs["ref_value"] if ref_values_only else speed.min())
+    extent = [float(coord.max() - coord.min()) * getunitconversion(coord.attrs["units"], "m")
+              for coord in params.coords.values()]
+    cycles, timing = _pulse_window(
+        kgrid, freq, cycles, delays, t_end, np.linalg.norm(extent) / slowest, complete_pulse, preview_cycles)
     units = [params[dim].attrs['units'] for dim in params.dims]
     if not all(unit == units[0] for unit in units):
         raise ValueError("All dimensions must have the same units")
@@ -224,7 +278,7 @@ def run_simulation(arr: xdc.Transducer,
         Path(filename).unlink(missing_ok=True)
 
 
-    ds = xa.Dataset(ds_dict)
+    ds = xa.Dataset({**ds_dict, **timing})
     if return_kwave_outputs and return_kwave_inputs:
         return ds, output, inputs
     elif return_kwave_outputs:
