@@ -95,6 +95,8 @@ def test_fix_pulse_mismatch(
     target = example_session.targets[0]
     foci = example_wheel_pattern.get_targets(target)
     num_foci = len(foci)
+    # Leave room for a second complete pass when testing ROUNDUP.
+    example_protocol.sequence.pulse_train_interval = 2 * num_foci * example_protocol.sequence.pulse_interval
     if on_pulse_mismatch is OnPulseMismatchAction.ERROR:
         with pytest.raises(ValueError, match="not a multiple of the number of foci"):
             example_protocol.fix_pulse_mismatch(on_pulse_mismatch, foci)

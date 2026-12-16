@@ -9,6 +9,7 @@ import pandas as pd
 from openlifu.bf.focal_patterns import FocalPattern
 from openlifu.geo import Point
 from openlifu.util.annotations import OpenLIFUFieldData
+from openlifu.util.units import getunitconversion, getunittype
 
 
 @dataclass
@@ -30,13 +31,21 @@ class Wheel(FocalPattern):
     """Units of the wheel pattern parameters"""
 
     def __post_init__(self):
+        super().__post_init__()
+        self._validate_geometry()
+
+    def _validate_geometry(self):
         if not isinstance(self.center, bool):
             raise TypeError(f"Center must be a boolean, got {type(self.center).__name__}.")
-        if not isinstance(self.num_spokes, int) or self.num_spokes < 1:
+        if isinstance(self.num_spokes, bool) or not isinstance(self.num_spokes, int) or self.num_spokes < 1:
             raise ValueError(f"Number of spokes must be a positive integer, got {self.num_spokes}.")
-        if not isinstance(self.spoke_radius, int | float) or self.spoke_radius <= 0:
-            raise ValueError(f"Spoke radius must be a positive number, got {self.spoke_radius}.")
-        super().__post_init__()
+        if self.num_spokes + int(self.center) > 16:
+            raise ValueError("Wheel supports at most 16 foci including the center.")
+        if not isinstance(self.distance_units, str) or getunittype(self.distance_units) != "distance":
+            raise ValueError("Spoke radius requires distance units.")
+        for name, value in (("Spoke radius", self.spoke_radius), ("Target pressure", self.target_pressure)):
+            if isinstance(value, bool) or not isinstance(value, (float, int)) or not np.isfinite(value) or value <= 0:
+                raise ValueError(f"{name} must be a finite positive number, got {value}.")
 
     def get_targets(self, target: Point):
         """
@@ -45,22 +54,26 @@ class Wheel(FocalPattern):
         :param target: Target point of the focal pattern
         :returns: List of target points
         """
+        self._validate_geometry()
+        if not np.all(np.isfinite(target.position)):
+            raise ValueError("Wheel center must be finite.")
+        radius = self.spoke_radius * getunitconversion(self.distance_units, target.units)
         if self.center:
             targets = [target.copy()]
             targets[0].id = f"{target.id}_center"
-            targets[0].id = f"{target.id} (Center)"
+            targets[0].name = f"{target.name} (Center)"
         else:
             targets = []
+        # The spoke plane is perpendicular to the origin-to-target vector in this frame.
         m = target.get_matrix(center_on_point=True)
         for i in range(self.num_spokes):
             theta = 2*np.pi*i/self.num_spokes
-            local_position = self.spoke_radius * np.array([np.cos(theta), np.sin(theta), 0.0])
+            local_position = radius * np.array([np.cos(theta), np.sin(theta), 0.0])
             position = np.dot(m, np.append(local_position, 1.0))[:3]
-            spoke = Point(id=f"{target.id}_{np.rad2deg(theta):.0f}deg",
-                              name=f"{target.name} ({np.rad2deg(theta):.0f}°)",
-                              position=position,
-                              units=self.distance_units,
-                              radius=target.radius)
+            spoke = target.copy()
+            spoke.id = f"{target.id}_{np.rad2deg(theta):.0f}deg"
+            spoke.name = f"{target.name} ({np.rad2deg(theta):.0f}°)"
+            spoke.position = position
             targets.append(spoke)
         return targets
 
