@@ -184,7 +184,13 @@ class SolutionAnalysis(DictMixin):
                           "_value_by_focus": value_by_focus,
                           "_warning": False,
                           "_error": False}
-                if np.isnan(agg_value):
+                if param == "estimated_tx_temperature_rise_C" and not np.isfinite(agg_value):
+                    record["Value"] = "N/A"
+                    error = param in constraints and constraints[param].is_error(agg_value)
+                    record["_error"] = error
+                    record["_warning"] = not error
+                    record["Status"] = PARAM_STATUS_SYMBOLS["error" if error else "warning"]
+                elif np.isnan(agg_value):
                     record["Value"] = "NaN"
                 else:
                     if focus_index is None:
@@ -629,24 +635,33 @@ def model_tx_temperature_rise(voltage: float,
     Returns:
     --------
     float
-        Predicted temperature rise in Celsius
+        Predicted temperature rise in Celsius, or NaN outside the model's fitted range.
     """
     P = voltage**2 * duty_cycle
     P = P * apodization_fraction
     t = t_sec
     T0 = T0_degC
 
-    if T0 < 20 or T0 > 40:
+    supported = True
+    if not 20 <= T0 <= 40:
+        supported = False
         logger.warning("Initial temperature T0 must be between 20 and 40 degrees Celsius for the model to be valid.")
 
-    if P < 50 or P > 500:
+    if not 50 <= P <= 500:
+        supported = False
         logger.warning("Squared Voltage must be between 50 and 500 V^2 for the model to be valid.")
 
-    if t < 1 or t > 600:
+    if not 1 <= t <= 600:
+        supported = False
         logger.warning("Time t must be between 1 and 600 seconds for the model to be valid.")
 
-    if frequency_kHz < 380 or frequency_kHz > 420:
+    if not 380 <= frequency_kHz <= 420:
+        supported = False
         logger.warning("Frequency must be between 380 and 420 kHz for the model to be valid.")
+
+    # Preserve all domain warnings but do not extrapolate or evaluate invalid fractional powers.
+    if not supported:
+        return float("nan")
 
     # Predict power law parameters using polynomial regression (degree 2)
     n = (2.131832 + -0.003475*P + -0.044916*T0 +

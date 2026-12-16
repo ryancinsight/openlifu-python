@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import logging
+import math
 
 import pytest
 
-from openlifu.plan.param_constraint import ParameterConstraint
+from openlifu.plan.param_constraint import PARAM_STATUS_SYMBOLS, ParameterConstraint
 from openlifu.plan.solution_analysis import (
     SolutionAnalysis,
     SolutionAnalysisOptions,
@@ -215,6 +216,33 @@ def test_warning_emitted_for_frequency_out_of_range(bad_freq, caplog):
                for record in caplog.records), (
         f"Expected a warning about frequency out of range for freq={bad_freq} kHz"
     )
+
+
+@pytest.mark.parametrize("override", [
+    {"frequency_kHz": 155}, {"frequency_kHz": float("nan")}, {"T0_degC": 50},
+    {"t_sec": 0.06}, {"voltage": 60}, {"duty_cycle": 0.01},
+])
+def test_out_of_domain_temperature_is_unavailable(override):
+    args = {"voltage": _BASE_VOLTAGE, "t_sec": 60.0, **override}
+    assert math.isnan(model_tx_temperature_rise(**args))
+
+
+def test_unavailable_temperature_flagged_without_phantom_ui(example_solution_analysis):
+    for attr, values in vars(example_solution_analysis).items():
+        if isinstance(values, list) and not values:
+            setattr(example_solution_analysis, attr, [0., 0.])
+    example_solution_analysis.estimated_tx_temperature_rise_C = model_tx_temperature_rise(
+        voltage=_BASE_VOLTAGE, t_sec=60, frequency_kHz=155)
+    row = example_solution_analysis.to_table().set_index("id").loc["estimated_tx_temperature_rise_C"]
+    assert row["Value"] == "N/A"
+    assert row["_warning"] and row["Status"] == PARAM_STATUS_SYMBOLS["warning"]
+
+    key = "estimated_tx_temperature_rise_C"
+    example_solution_analysis.estimated_tx_temperature_rise_C = math.inf
+    constraints = {key: ParameterConstraint(operator="<=", warning_value=1., error_value=2.)}
+    row = example_solution_analysis.to_table(constraints=constraints).set_index("id").loc[key]
+    assert row["Value"] == "N/A" and not row["_warning"]
+    assert row["_error"] and row["Status"] == PARAM_STATUS_SYMBOLS["error"]
 
 
 def test_no_warnings_for_valid_inputs(caplog):
