@@ -81,6 +81,48 @@ def test_rescale_coords(example_xarr: Dataset):
     np.testing.assert_almost_equal(rescaled['y'].data, expected_y)
 
 
+@pytest.mark.parametrize("dtype", [np.int32, np.float32])
+def test_rescale_numeric_data_without_mutation(dtype):
+    original = DataArray(np.array([1, 2], dtype=dtype), dims="x", attrs={"units": "mm", "id": "a"})
+    scaled = rescale_data_arr(original, "m")
+    np.testing.assert_allclose(scaled, [0.001, 0.002])
+    assert scaled.attrs == {"units": "m", "id": "a"}
+    if dtype is np.float32:
+        assert scaled.dtype == np.float32
+    scaled.data[0] = 5
+    np.testing.assert_array_equal(original, [1, 2])
+    assert original.attrs["units"] == "mm"
+
+
+@pytest.mark.parametrize("as_dataset", [False, True])
+def test_rescale_auxiliary_coords_preserves_dimensions(example_xarr: Dataset, as_dataset: bool):
+    source = example_xarr if as_dataset else example_xarr["p"]
+    source = source.assign_coords(
+        height=((), 2, {"units": "m"}),
+        offset=("x", [1, 2, 3], {"units": "cm", "label": "offset"}),
+        distance=(("x", "y"), np.arange(6).reshape(3, 2), {"units": "m"}),
+        sample=("y", [1, 2]),
+    )
+    original = source.copy(deep=True)
+    scaled = rescale_coords(source, "mm")
+    for name, factor in (("height", 1000), ("offset", 10), ("distance", 1000)):
+        assert scaled[name].dims == source[name].dims
+        np.testing.assert_allclose(scaled[name], source[name].data * factor)
+        assert scaled[name].attrs == {**source[name].attrs, "units": "mm"}
+    np.testing.assert_array_equal(scaled["sample"], original["sample"])
+    assert source.identical(original)
+
+
+def test_rescale_coords_only_shares_data_when_requested(example_xarr: Dataset):
+    source = example_xarr["p"]
+    independent = rescale_coords(source, "mm")
+    shared = rescale_coords(source, "mm", copy_data=False)
+    assert not np.shares_memory(independent.data, source.data)
+    assert np.shares_memory(shared.data, source.data)
+    assert independent.identical(shared)
+    assert source["x"].attrs["units"] == "m"
+
+
 def test_get_ndgrid_from_arr(example_xarr: Dataset):
     """Test that an ndgrid can be constructed from the coordinates of an xarray."""
     expected_X = np.array([[0., 0.], [0.5, 0.5], [1., 1.]])

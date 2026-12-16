@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import numpy as np
-from xarray import Dataset
+from xarray import DataArray, Dataset
 
 
 def getunittype(unit):
@@ -177,47 +177,28 @@ def getsiscale(unit, type):
     return scl
 
 
-def rescale_data_arr(data_arr: Dataset, units: str) -> Dataset:
-    """
-    Rescales the Dataset to the specified units.
-
-    Args:
-        data_arr : xarray.Dataset
-        units: str
-
-    Returns:
-        rescaled: The rescaled xarray to new units.
-    """
-    rescaled = data_arr.copy(deep=True)
+def rescale_data_arr(data_arr: DataArray, units: str) -> DataArray:
+    """Return an independent DataArray, promoting integer data for fractional scales."""
     scale = getunitconversion(data_arr.attrs['units'], units)
-    rescaled.data *= scale
+    rescaled = data_arr.copy(deep=True, data=data_arr.data * scale)
     rescaled.attrs['units'] = units
 
     return rescaled
 
 
-def rescale_coords(data_arr: Dataset, units: str) -> Dataset:
+def rescale_coords(data_arr: Dataset | DataArray, units: str, *, copy_data: bool = True) -> Dataset | DataArray:
+    """Rescale coordinates carrying units, preserving their dimensions and attributes.
+
+    By default the result is independent. Set copy_data=False to share the
+    underlying data when another operation will create its own output array.
     """
-    Rescales the Dataset coordinates to the specified units.
-
-    Args:
-        data_arr : xarray.Dataset
-        units: str
-
-    Returns:
-        rescaled: The rescaled data_arr coords to new units.
-    """
-    rescaled = data_arr.copy(deep=True)
-    for coord_key in data_arr.coords:
-        curr_coord_attrs = rescaled[coord_key].attrs
-        if 'units' in curr_coord_attrs:
-            curr_coord_units = curr_coord_attrs['units']
-            scale = getunitconversion(curr_coord_units, units)
-            curr_coord_rescaled = scale*rescaled[coord_key].data
-            rescaled = rescaled.assign_coords({coord_key: (coord_key, curr_coord_rescaled, curr_coord_attrs)})
-            rescaled[coord_key].attrs['units'] = units
-
-    return rescaled
+    rescaled = data_arr.copy(deep=True) if copy_data else data_arr
+    updates = {}
+    for name, coord in rescaled.coords.items():
+        if "units" in coord.attrs:
+            scale = getunitconversion(coord.attrs["units"], units)
+            updates[name] = (coord.dims, coord.data * scale, {**coord.attrs, "units": units})
+    return rescaled.assign_coords(updates)
 
 
 def get_ndgrid_from_arr(data_arr: Dataset) -> np.ndarray:

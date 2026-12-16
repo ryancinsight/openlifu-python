@@ -254,8 +254,12 @@ class Solution:
             simulation_result = self.simulation_result
 
         self._require_finite_results(simulation_result)
-        pnp_MPa_all = rescale_data_arr(rescale_coords(simulation_result['p_min'], options.distance_units),"MPa")
-        ipa_Wcm2_all = rescale_data_arr(rescale_coords(simulation_result['intensity'], options.distance_units), "W/cm^2")
+        pnp_MPa_all = rescale_data_arr(
+            rescale_coords(simulation_result["p_min"], options.distance_units, copy_data=False), "MPa"
+        )
+        ipa_Wcm2_all = rescale_data_arr(
+            rescale_coords(simulation_result["intensity"], options.distance_units, copy_data=False), "W/cm^2"
+        )
 
         if options.sidelobe_radius is np.nan:
             options.sidelobe_radius = options.mainlobe_radius
